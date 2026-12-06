@@ -36,16 +36,27 @@ jobs:
             echo "ไม่พบ zip โปรเจกต์หรือ gradlew ใน repo"; exit 1
           fi
 
+      # cache: gradle เก็บไลบรารีที่โหลดแล้วไว้ใช้รอบหน้า ลดโอกาสโดน Maven Central จำกัดความถี่ (HTTP 429)
       - uses: actions/setup-java@v4
         with:
           distribution: microsoft
           java-version: 25
+          cache: gradle
 
+      # ถ้าโหลดไลบรารีไม่สำเร็จชั่วคราว (เช่น 429 Too Many Requests) จะรอแล้วลองใหม่ได้สูงสุด 4 รอบ
       - name: build
         working-directory: ${{ steps.prep.outputs.dir }}
         run: |
           chmod +x gradlew
-          ./gradlew build --no-daemon
+          n=0
+          until ./gradlew build --no-daemon; do
+            n=$((n+1))
+            if [ "$n" -ge 4 ]; then
+              echo "บิลด์ไม่ผ่านหลังลอง $n รอบ"; exit 1
+            fi
+            echo "บิลด์ไม่ผ่าน (อาจเป็นปัญหาเครือข่ายชั่วคราว) รอ $((n*60)) วินาทีแล้วลองใหม่ รอบที่ $((n+1))"
+            sleep $((n*60))
+          done
 
       - uses: actions/upload-artifact@v4
         with:
@@ -53,3 +64,4 @@ jobs:
           path: |
             ${{ steps.prep.outputs.dir }}/build/libs/*.jar
             !${{ steps.prep.outputs.dir }}/build/libs/*-sources.jar
+            
